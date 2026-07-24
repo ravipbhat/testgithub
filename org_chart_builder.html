@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Org Chart Builder</title>
+<style>
+  :root{
+    --font-family: Arial, Helvetica, sans-serif;
+    --field-font-size: 15px;
+    --ink:#16212E;
+    --paper:#FFFFFF;
+    --card:#FFFFFF;
+    --line:#16212E;
+    --muted:#79705F;
+    --amber:#B4842A;
+    --danger:#9A3324;
+    --rail-bg:#16212E;
+    --rail-text:#EFE7D6;
+    --gap:44px;
+  }
+  *{box-sizing:border-box;}
+  body{
+    margin:0;
+    background:var(--paper);
+    font-family:var(--font-family);
+    color:var(--ink);
+  }
+
+  /* ---------- Top bar ---------- */
+  .topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:18px 28px; border-bottom:2px solid var(--ink); background:var(--card);
+    flex-wrap:wrap; gap:12px;
+  }
+  .brand{ display:flex; flex-direction:column; gap:2px; }
+  .brand h1{ font-size:20px; font-weight:700; margin:0; letter-spacing:0.02em; }
+  .brand span{ font-size:11px; color:var(--muted); letter-spacing:0.04em; text-transform:uppercase; }
+  .actions{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .btn{
+    font-size:12px; letter-spacing:0.02em; text-transform:uppercase;
+    border:1.5px solid var(--ink); background:var(--card); color:var(--ink);
+    padding:9px 14px; border-radius:3px; cursor:pointer;
+    transition:transform .12s ease, background .12s ease; font-family:inherit;
+  }
+  .btn:hover{ background:var(--ink); color:var(--rail-text); }
+  .btn:active{ transform:translateY(1px); }
+  .btn.danger{ border-color:var(--danger); color:var(--danger); }
+  .btn.danger:hover{ background:var(--danger); color:#fff; }
+  .toggle-wrap{
+    display:flex; align-items:center; gap:6px;
+    font-size:11px; text-transform:uppercase; letter-spacing:0.02em; color:var(--muted);
+  }
+  .toggle-wrap input{ accent-color:var(--amber); width:14px; height:14px; }
+
+  /* ---------- Layout ---------- */
+  .layout{ display:flex; min-height:calc(100vh - 68px); }
+  .rail{
+    width:220px; flex:0 0 220px; background:var(--rail-bg); color:var(--rail-text);
+    padding:22px 16px; overflow-y:auto;
+  }
+  .rail h2{
+    font-size:11px; letter-spacing:0.08em; text-transform:uppercase;
+    color:#A79E8A; margin:0 0 10px 0; font-weight:600;
+  }
+  .font-select{
+    width:100%; background:#20304A; color:var(--rail-text);
+    border:1px solid rgba(239,231,214,0.3); border-radius:3px;
+    padding:7px 8px; font-size:12px; font-family:inherit; margin-bottom:20px;
+  }
+  .rail-row{
+    display:flex; align-items:center; gap:8px; padding:8px 0;
+    border-top:1px solid rgba(239,231,214,0.15); font-size:12px;
+  }
+  .rail-row:first-of-type{ border-top:none; }
+  .swatch{
+    width:16px; height:16px; border-radius:50%; flex:0 0 16px;
+    border:1.5px solid rgba(239,231,214,0.5); cursor:pointer; padding:0;
+  }
+  .rail-name{
+    flex:1; outline:none; font-size:11.5px; color:var(--rail-text);
+    border-bottom:1px dashed transparent; min-width:0;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  }
+  .rail-name:focus{ border-bottom:1px dashed var(--amber); white-space:normal; }
+  .rail-count{ font-weight:600; color:var(--rail-text); flex:0 0 auto; }
+  .tag-toggle{
+    position:relative; display:inline-block; width:28px; height:16px; flex:0 0 28px;
+    cursor:pointer;
+  }
+  .tag-toggle input{ opacity:0; width:0; height:0; }
+  .tag-toggle-slider{
+    position:absolute; inset:0; background:rgba(239,231,214,0.25);
+    border-radius:16px; transition:background .15s ease;
+  }
+  .tag-toggle-slider::before{
+    content:''; position:absolute; width:12px; height:12px; left:2px; top:2px;
+    background:var(--rail-text); border-radius:50%; transition:transform .15s ease;
+  }
+  .tag-toggle input:checked + .tag-toggle-slider{ background:var(--amber); }
+  .tag-toggle input:checked + .tag-toggle-slider::before{ transform:translateX(12px); }
+  .picker{ display:none; grid-template-columns:repeat(4,1fr); gap:6px; padding:8px 0 12px 24px; }
+  .picker.open{ display:grid; }
+  .picker button{
+    width:20px; height:20px; border-radius:4px; border:1.5px solid rgba(239,231,214,0.3);
+    cursor:pointer; padding:0;
+  }
+  .rail-note{
+    margin-top:14px; font-size:10.5px; line-height:1.6; color:#A79E8A;
+    border-top:1px solid rgba(239,231,214,0.15); padding-top:14px;
+  }
+
+  .canvas-wrap{ flex:1; overflow:auto; padding:40px 30px; background:var(--paper); }
+
+  /* ==========================================================================
+     Tree connectors — pure CSS (no JS position math, no SVG).
+     Every line is a plain CSS border, so screen, print, and PNG export
+     (html2canvas) all render exactly the same thing.
+     ========================================================================== */
+  .tree, .tree ul{
+    display:flex; justify-content:center;
+    list-style:none; margin:0; padding:0;
+    position:relative;
+  }
+  .tree li{
+    display:flex; flex-direction:column; align-items:center;
+    list-style:none; position:relative;
+    padding:var(--gap) 20px 0 20px;
+  }
+  /* horizontal bus (split across two adjacent li's) + vertical drop into this li */
+  .tree li::before, .tree li::after{
+    content:''; position:absolute; top:calc(var(--gap) / 2); right:50%;
+    border-top:2px solid var(--ink); width:50%; height:calc(var(--gap) / 2);
+  }
+  .tree li::after{ right:auto; left:50%; border-left:2px solid var(--ink); }
+  .tree li:only-child::after, .tree li:only-child::before{ display:none; }
+  .tree li:first-child::before, .tree li:last-child::after{ border:0 none; }
+  .tree li:last-child::before{ border-right:2px solid var(--ink); border-radius:0 12px 0 0; }
+  .tree li:first-child::after{ border-radius:12px 0 0 0; }
+  /* single child: one continuous straight line, full height, no bus needed */
+  .tree ul.single::before{
+    content:''; position:absolute; top:0; left:50%;
+    border-left:2px solid var(--ink); width:0; height:var(--gap);
+  }
+  /* multiple children: a short trunk from the parent down to the bus midpoint;
+     the bus itself + the drop into each child is drawn by the li rule above */
+  .tree ul.multi::before{
+    content:''; position:absolute; top:0; left:50%;
+    border-left:2px solid var(--ink); width:0; height:calc(var(--gap) / 2);
+  }
+  /* the very top box has no incoming line at all */
+  .tree > ul{ padding-top:0; }
+  .tree > ul::before{ display:none; }
+  .tree > ul > li{ padding-top:0; }
+
+  /* Arrowhead: a real element (not a pseudo-element, since li already uses both
+     ::before/::after for the line itself), fixed just above every non-root box,
+     exactly where its incoming vertical line ends. */
+  .arrow{
+    position:absolute; top:0; left:50%; transform:translateX(-50%);
+    width:0; height:0;
+    border-left:6px solid transparent;
+    border-right:6px solid transparent;
+    border-top:8px solid var(--ink);
+  }
+
+  /* ---------- Node card ---------- */
+  .node{
+    position:relative;
+    background:var(--card); border:1.5px solid var(--ink); border-radius:4px;
+    width:190px; padding:0; text-align:left; box-shadow:3px 3px 0 rgba(22,33,46,0.08);
+  }
+  .node-top{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:6px 10px; border-bottom:1px solid rgba(22,33,46,0.15);
+  }
+  .level-chip{
+    font-size:10px; font-weight:600; letter-spacing:0.02em; color:#fff;
+    padding:1px 7px; border-radius:8px; font-family:inherit;
+    max-width:120px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact; color-adjust:exact;
+  }
+  body.hide-levels .node-top{ display:none; }
+  .rm-btn{
+    background:none; border:none; color:var(--danger); font-size:15px; line-height:1;
+    cursor:pointer; font-family:inherit; padding:0 2px;
+  }
+  .rm-btn:hover{ opacity:0.6; }
+  .node-body{ padding:10px 10px 4px 10px; }
+  .field{
+    outline:none; border:none; background:transparent; width:100%;
+    font-family:inherit; font-size:var(--field-font-size); font-weight:500; color:var(--ink);
+    margin-bottom:4px;
+  }
+  .field:empty::before{ content:attr(data-placeholder); color:#B7AE9C; }
+  .field:focus{ background:rgba(180,132,42,0.08); border-radius:2px; }
+
+  .line-controls{ display:flex; justify-content:space-between; gap:6px; padding:2px 10px 10px 10px; }
+  .link-btn{
+    background:none; border:none; cursor:pointer; font-family:inherit;
+    font-size:10.5px; letter-spacing:0.02em; text-transform:uppercase; padding:0;
+  }
+  .link-btn.add{ color:var(--amber); }
+  .link-btn.remove{ color:var(--muted); }
+  .link-btn:disabled{ color:#D8D2C4; cursor:default; }
+
+  .add-row{ padding:0 10px 10px 10px; }
+  .add-btn{
+    width:100%; font-size:11px; letter-spacing:0.02em; text-transform:uppercase;
+    border:1.5px dashed var(--amber); color:var(--amber); background:transparent;
+    padding:6px 0; border-radius:3px; cursor:pointer; font-family:inherit;
+  }
+  .add-btn:hover{ background:rgba(180,132,42,0.1); }
+  .add-btn:disabled{ border-color:#C9C2B2; color:#C9C2B2; cursor:not-allowed; }
+
+  @media print{
+    .topbar, .rail{ display:none; }
+    .canvas-wrap{ padding:0; overflow:visible; }
+    body{ background:#fff; }
+    .add-row, .line-controls{ display:none; }
+    *{
+      -webkit-print-color-adjust:exact !important;
+      print-color-adjust:exact !important;
+      color-adjust:exact !important;
+    }
+  }
+
+  @media (max-width:700px){ .rail{ display:none; } }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="brand">
+    <h1>Org Chart Builder</h1>
+    <span>Editable · up to 10 levels · up to 10 direct reports each</span>
+  </div>
+  <div class="actions">
+    <label class="toggle-wrap">
+      <input type="checkbox" id="showLevelsToggle" checked onchange="toggleLevelChips()"> Show level tags
+    </label>
+    <button class="btn" onclick="exportPNG()">Download PNG</button>
+    <button class="btn" onclick="window.print()">Print / PDF</button>
+    <button class="btn danger" onclick="resetChart()">Reset</button>
+  </div>
+</div>
+
+<div class="layout">
+  <div class="rail">
+    <h2>Font</h2>
+    <select class="font-select" id="fontSelect" onchange="setFont(this.value)"></select>
+
+    <h2>Font Size</h2>
+    <select class="font-select" id="fontSizeSelect" onchange="setFontSize(this.value)"></select>
+
+    <h2>Levels</h2>
+    <div id="railRows"></div>
+    <div class="rail-note">Click a dot to change that level's color. Click a level name to rename it. Use the switch on the right to show or hide that level's tag on boxes. Level numbers are tracked internally and control depth rules even after renaming.</div>
+  </div>
+  <div class="canvas-wrap">
+    <div id="treeOuter">
+      <div id="chart" class="tree"></div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script>
+const MAX_LEVEL = 10;
+const MAX_CHILDREN = 10;
+const MAX_LINES = 3;
+
+// Requested palette: blue, red, green, yellow, purple, pink, orange, brown, lilac, gold, silver, cyan, navy
+const PALETTE = [
+  '#1971C2','#E03131','#2F9E44','#E6B800','#9C36B5','#E64980','#E8590C',
+  '#8B5E3C','#B79CED','#D4AF37','#B0B0B0','#17A2B8','#1B2A4A'
+];
+
+// 10 most common fonts, all system-available (no external loading needed)
+const FONT_OPTIONS = [
+  { label:'Arial',            value:"Arial, Helvetica, sans-serif" },
+  { label:'Helvetica',        value:"Helvetica, Arial, sans-serif" },
+  { label:'Times New Roman',  value:"'Times New Roman', Times, serif" },
+  { label:'Georgia',          value:"Georgia, 'Times New Roman', serif" },
+  { label:'Verdana',          value:"Verdana, Geneva, sans-serif" },
+  { label:'Tahoma',           value:"Tahoma, Geneva, sans-serif" },
+  { label:'Trebuchet MS',     value:"'Trebuchet MS', sans-serif" },
+  { label:'Garamond',         value:"Garamond, Baskerville, serif" },
+  { label:'Courier New',      value:"'Courier New', Courier, monospace" },
+  { label:'Calibri',          value:"Calibri, Candara, sans-serif" }
+];
+
+const DEFAULT_FONT_SIZE = 15;
+const FONT_SIZE_STEPS = [-4,-3,-2,-1,0,1,2,3,4];
+
+let idCounter = 1;
+
+function defaultLevels(){
+  const arr = [];
+  for(let i=0;i<MAX_LEVEL;i++){
+    arr.push({ number:i+1, name:'Level '+(i+1), color: PALETTE[i % PALETTE.length], visible:true });
+  }
+  return arr;
+}
+let levels = defaultLevels();
+
+function freshNode(level, lines){
+  return { id: idCounter++, level, lines: lines || [''], children: [] };
+}
+function defaultTree(){
+  idCounter = 1;
+  return freshNode(1, ['Jane Doe','Chief Executive Officer','Executive Office']);
+}
+let root = defaultTree();
+
+function findParent(node, targetId){
+  for(const c of node.children){
+    if(c.id === targetId) return node;
+    const found = findParent(c, targetId);
+    if(found) return found;
+  }
+  return null;
+}
+function findNode(node, targetId){
+  if(node.id === targetId) return node;
+  for(const c of node.children){
+    const found = findNode(c, targetId);
+    if(found) return found;
+  }
+  return null;
+}
+
+function addChild(parentId){
+  const parent = findNode(root, parentId);
+  if(!parent) return;
+  if(parent.level >= MAX_LEVEL) return;
+  if(parent.children.length >= MAX_CHILDREN) return;
+  parent.children.push(freshNode(parent.level+1, ['']));
+  render();
+}
+function removeNode(nodeId){
+  if(nodeId === root.id) return;
+  const parent = findParent(root, nodeId);
+  if(!parent) return;
+  parent.children = parent.children.filter(c => c.id !== nodeId);
+  render();
+}
+function updateLine(nodeId, idx, value){
+  const node = findNode(root, nodeId);
+  if(!node) return;
+  node.lines[idx] = value;
+  updateRailCounts();
+}
+function addLine(nodeId){
+  const node = findNode(root, nodeId);
+  if(!node || node.lines.length >= MAX_LINES) return;
+  node.lines.push('');
+  render();
+  requestAnimationFrame(() => {
+    const el = document.querySelector('.node[data-id="'+nodeId+'"] .field:last-of-type');
+    if(el) el.focus();
+  });
+}
+function removeLine(nodeId){
+  const node = findNode(root, nodeId);
+  if(!node || node.lines.length <= 1) return;
+  node.lines.pop();
+  render();
+}
+
+function countByLevel(node, counts){
+  counts[node.level] = (counts[node.level]||0) + 1;
+  node.children.forEach(c => countByLevel(c, counts));
+}
+
+function togglePicker(i){
+  document.querySelectorAll('.picker').forEach((el, idx) => {
+    if(idx === i){ el.classList.toggle('open'); }
+    else{ el.classList.remove('open'); }
+  });
+}
+function selectColor(i, color){
+  levels[i].color = color;
+  document.querySelectorAll('.picker').forEach(el => el.classList.remove('open'));
+  render();
+}
+function renameLevel(i, value){
+  levels[i].name = value || ('Level ' + (i+1));
+}
+function toggleLevelVisible(i, value){
+  levels[i].visible = value;
+  render();
+}
+
+function setFont(value){
+  document.documentElement.style.setProperty('--font-family', value);
+}
+function setFontSize(px){
+  document.documentElement.style.setProperty('--field-font-size', px + 'px');
+}
+
+function populateFontSelect(){
+  const sel = document.getElementById('fontSelect');
+  sel.innerHTML = '';
+  FONT_OPTIONS.forEach(f => {
+    const opt = document.createElement('option');
+    opt.value = f.value;
+    opt.textContent = f.label;
+    sel.appendChild(opt);
+  });
+  sel.value = FONT_OPTIONS[0].value;
+}
+function populateFontSizeSelect(){
+  const sel = document.getElementById('fontSizeSelect');
+  sel.innerHTML = '';
+  FONT_SIZE_STEPS.forEach(step => {
+    const px = DEFAULT_FONT_SIZE + step;
+    const opt = document.createElement('option');
+    opt.value = px;
+    opt.textContent = step === 0 ? ('Default (' + px + 'px)') : ((step > 0 ? '+' : '') + step + ' (' + px + 'px)');
+    sel.appendChild(opt);
+  });
+  sel.value = DEFAULT_FONT_SIZE;
+}
+
+function updateRail(){
+  const counts = {};
+  countByLevel(root, counts);
+  const rows = document.getElementById('railRows');
+  rows.innerHTML = '';
+  levels.forEach((lvl, i) => {
+    const row = document.createElement('div');
+    row.className = 'rail-row';
+
+    const swatch = document.createElement('button');
+    swatch.className = 'swatch';
+    swatch.style.background = lvl.color;
+    swatch.title = 'Change color for ' + lvl.name;
+    swatch.onclick = () => togglePicker(i);
+    row.appendChild(swatch);
+
+    const nameEl = document.createElement('div');
+    nameEl.className = 'rail-name';
+    nameEl.contentEditable = true;
+    nameEl.textContent = lvl.name;
+    nameEl.oninput = () => renameLevel(i, nameEl.textContent);
+    nameEl.onblur = () => { updateRailCounts(); };
+    row.appendChild(nameEl);
+
+    const count = document.createElement('span');
+    count.className = 'rail-count';
+    count.textContent = counts[lvl.number] || 0;
+    row.appendChild(count);
+
+    const tagToggle = document.createElement('label');
+    tagToggle.className = 'tag-toggle';
+    tagToggle.title = lvl.visible ? 'Hide this tag on boxes' : 'Show this tag on boxes';
+    const tagCheckbox = document.createElement('input');
+    tagCheckbox.type = 'checkbox';
+    tagCheckbox.checked = lvl.visible;
+    tagCheckbox.onchange = () => toggleLevelVisible(i, tagCheckbox.checked);
+    tagToggle.appendChild(tagCheckbox);
+    const slider = document.createElement('span');
+    slider.className = 'tag-toggle-slider';
+    tagToggle.appendChild(slider);
+    row.appendChild(tagToggle);
+
+    rows.appendChild(row);
+
+    const picker = document.createElement('div');
+    picker.className = 'picker';
+    PALETTE.forEach(c => {
+      const sw = document.createElement('button');
+      sw.style.background = c;
+      sw.onclick = () => selectColor(i, c);
+      picker.appendChild(sw);
+    });
+    rows.appendChild(picker);
+  });
+}
+
+function updateRailCounts(){
+  const counts = {};
+  countByLevel(root, counts);
+  document.querySelectorAll('.rail-row').forEach((row, i) => {
+    const countEl = row.querySelector('.rail-count');
+    if(countEl) countEl.textContent = counts[levels[i].number] || 0;
+  });
+  document.querySelectorAll('.level-chip').forEach(chip => {
+    const lvlNum = parseInt(chip.dataset.level, 10);
+    chip.textContent = levels[lvlNum-1].name;
+    chip.style.background = levels[lvlNum-1].color;
+  });
+}
+
+function buildCard(node, isRoot){
+  const wrap = document.createElement('div');
+  wrap.className = 'node';
+  wrap.dataset.id = node.id;
+
+  if(!isRoot){
+    const arrow = document.createElement('div');
+    arrow.className = 'arrow';
+    wrap.appendChild(arrow);
+  }
+
+  const top = document.createElement('div');
+  top.className = 'node-top';
+  const chip = document.createElement('span');
+  chip.className = 'level-chip';
+  chip.dataset.level = node.level;
+  chip.style.background = levels[node.level-1].color;
+  chip.textContent = levels[node.level-1].name;
+  top.appendChild(chip);
+  if(!isRoot){
+    const rm = document.createElement('button');
+    rm.className = 'rm-btn';
+    rm.title = 'Remove this box and everyone below it';
+    rm.textContent = '✕';
+    rm.onclick = () => removeNode(node.id);
+    top.appendChild(rm);
+  }
+  if(!levels[node.level-1].visible) top.style.display = 'none';
+  wrap.appendChild(top);
+
+  const body = document.createElement('div');
+  body.className = 'node-body';
+  node.lines.forEach((text, idx) => {
+    const field = document.createElement('div');
+    field.className = 'field';
+    field.contentEditable = true;
+    field.setAttribute('data-placeholder','Line ' + (idx+1));
+    field.textContent = text;
+    field.oninput = () => updateLine(node.id, idx, field.textContent);
+    body.appendChild(field);
+  });
+  wrap.appendChild(body);
+
+  const lineControls = document.createElement('div');
+  lineControls.className = 'line-controls';
+  const addLineBtn = document.createElement('button');
+  addLineBtn.className = 'link-btn add';
+  addLineBtn.textContent = '+ Add line';
+  addLineBtn.disabled = node.lines.length >= MAX_LINES;
+  addLineBtn.onclick = () => addLine(node.id);
+  lineControls.appendChild(addLineBtn);
+  const removeLineBtn = document.createElement('button');
+  removeLineBtn.className = 'link-btn remove';
+  removeLineBtn.textContent = '\u2212 Remove line';
+  removeLineBtn.disabled = node.lines.length <= 1;
+  removeLineBtn.onclick = () => removeLine(node.id);
+  lineControls.appendChild(removeLineBtn);
+  wrap.appendChild(lineControls);
+
+  const addRow = document.createElement('div');
+  addRow.className = 'add-row';
+  const addBtn = document.createElement('button');
+  addBtn.className = 'add-btn';
+  const atLevelCap = node.level >= MAX_LEVEL;
+  const atChildCap = node.children.length >= MAX_CHILDREN;
+  addBtn.disabled = atLevelCap || atChildCap;
+  addBtn.textContent = atLevelCap ? 'Max depth reached' : (atChildCap ? 'Max 10 reports' : '+ Add report');
+  addBtn.onclick = () => addChild(node.id);
+  addRow.appendChild(addBtn);
+  wrap.appendChild(addRow);
+
+  return wrap;
+}
+
+function buildLI(node, isRoot){
+  const li = document.createElement('li');
+  li.appendChild(buildCard(node, isRoot));
+  if(node.children.length){
+    const ul = document.createElement('ul');
+    if(node.children.length === 1) ul.className = 'single';
+    else if(node.children.length > 1) ul.className = 'multi';
+    node.children.forEach(c => ul.appendChild(buildLI(c, false)));
+    li.appendChild(ul);
+  }
+  return li;
+}
+
+function render(){
+  const chart = document.getElementById('chart');
+  chart.innerHTML = '';
+  const ul = document.createElement('ul');
+  ul.appendChild(buildLI(root, true));
+  chart.appendChild(ul);
+  updateRail();
+}
+
+function resetChart(){
+  if(!confirm('Reset the whole chart back to a single box? This cannot be undone.')) return;
+  root = defaultTree();
+  levels = defaultLevels();
+  render();
+}
+
+function toggleLevelChips(){
+  const checked = document.getElementById('showLevelsToggle').checked;
+  document.body.classList.toggle('hide-levels', !checked);
+}
+
+function exportPNG(){
+  const target = document.getElementById('treeOuter');
+  html2canvas(target, {backgroundColor:'#FFFFFF', scale:2}).then(canvas => {
+    const link = document.createElement('a');
+    link.download = 'org-chart.png';
+    link.href = canvas.toDataURL('image/png');
+    link.click();
+  });
+}
+
+populateFontSelect();
+populateFontSizeSelect();
+render();
+</script>
+</body>
+</html>
